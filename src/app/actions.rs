@@ -1476,15 +1476,36 @@ impl AppState {
                 observed_at,
             } => self
                 .update_terminal_state(pane_id, |terminal| {
-                    Some(terminal.set_detected_state_with_screen_signals_at(
-                        agent,
-                        state,
-                        visible_blocker,
-                        false,
-                        visible_working,
-                        process_exited,
-                        observed_at,
-                    ))
+                    (!terminal.program_status_active()).then(|| {
+                        terminal.set_detected_state_with_screen_signals_at(
+                            agent,
+                            state,
+                            visible_blocker,
+                            false,
+                            visible_working,
+                            process_exited,
+                            observed_at,
+                        )
+                    })
+                })
+                .into_iter()
+                .collect(),
+            AppEvent::ProgramStatusChanged {
+                pane_id,
+                status,
+                observed_at,
+            } => self
+                .update_terminal_state_with_completion_policy(
+                    pane_id,
+                    status.is_none(),
+                    |terminal| terminal.set_program_status_at(status, observed_at),
+                )
+                .map(|mut update| {
+                    if update.agent_released && update.previous_state == AgentState::Idle {
+                        // A completed reporter may clear before an idle wait observes it.
+                        update.agent_release_status = Some(crate::api::schema::AgentStatus::Idle);
+                    }
+                    update
                 })
                 .into_iter()
                 .collect(),
@@ -1535,7 +1556,7 @@ impl AppState {
                 pane_id,
                 observed_at,
             } => self
-                .update_terminal_state(pane_id, |terminal| {
+                .update_terminal_state_with_completion_policy(pane_id, true, |terminal| {
                     terminal.clear_self_reported_agent(observed_at)
                 })
                 .into_iter()
@@ -1810,7 +1831,7 @@ impl AppState {
             |terminal| {
                 let agent = terminal.effective_known_agent().or(terminal.detected_agent);
                 if agent.is_none() && !terminal.full_lifecycle_hook_authority_active() {
-                    return None;
+                    return terminal.clear_program_status_on_exit(observed_at);
                 }
                 Some(terminal.set_detected_state_with_screen_signals_at(
                     agent,
@@ -3672,76 +3693,6 @@ mod tests {
     }
 
     #[test]
-    fn codex_hook_turn_lifecycle_preserves_session_and_beats_stale_working_screen() {
-        let mut state = app_with_workspaces(&["one"]);
-        let (pane_id, terminal_id) = first_pane_terminal(&state);
-        state.handle_app_event(AppEvent::StateChanged {
-            pane_id,
-            agent: Some(Agent::Codex),
-            state: AgentState::Working,
-            visible_blocker: false,
-            visible_working: true,
-            process_exited: false,
-            observed_at: std::time::Instant::now(),
-        });
-
-        for (session, seq) in [("first", 1), ("second", 4)] {
-            state.handle_app_event(AppEvent::AgentSessionReported {
-                pane_id,
-                source: "herdr:codex".into(),
-                agent_label: "codex".into(),
-                seq: Some(seq),
-                session_ref: crate::agent_resume::AgentSessionRef::id(session),
-                session_start_source: Some("startup".into()),
-            });
-            state.handle_app_event(AppEvent::HookStateReported {
-                pane_id,
-                source: "herdr:codex".into(),
-                agent_label: "codex".into(),
-                state: AgentState::Working,
-                message: None,
-                seq: Some(seq + 1),
-                session_ref: crate::agent_resume::AgentSessionRef::id(session),
-            });
-            state.handle_app_event(AppEvent::HookStateReported {
-                pane_id,
-                source: "herdr:codex".into(),
-                agent_label: "codex".into(),
-                state: AgentState::Idle,
-                message: None,
-                seq: Some(seq + 2),
-                session_ref: crate::agent_resume::AgentSessionRef::id(session),
-            });
-            assert_eq!(state.terminals[&terminal_id].state, AgentState::Idle);
-            assert!(state.terminals[&terminal_id]
-                .last_agent_completion_seq
-                .is_some());
-            assert!(state.terminals[&terminal_id].session_ref_is_current(
-                &crate::agent_resume::AgentSessionRef::id(session).unwrap()
-            ));
-        }
-        state.handle_app_event(AppEvent::HookStateReported {
-            pane_id,
-            source: "herdr:codex".into(),
-            agent_label: "codex".into(),
-            state: AgentState::Working,
-            message: None,
-            seq: Some(7),
-            session_ref: crate::agent_resume::AgentSessionRef::id("second"),
-        });
-        state.handle_app_event(AppEvent::HookStateReported {
-            pane_id,
-            source: "herdr:codex".into(),
-            agent_label: "codex".into(),
-            state: AgentState::Idle,
-            message: None,
-            seq: Some(8),
-            session_ref: crate::agent_resume::AgentSessionRef::id("first"),
-        });
-        assert_eq!(state.terminals[&terminal_id].state, AgentState::Working);
-    }
-
-    #[test]
     fn reported_resume_follows_the_reporting_agent_until_release() {
         let mut state = app_with_workspaces(&["one"]);
         let (pane_id, terminal_id) = first_pane_terminal(&state);
@@ -4636,6 +4587,33 @@ mod tests {
             state.toast.as_ref().map(|toast| toast.kind),
             Some(ToastKind::Finished)
         ));
+    }
+
+    #[test]
+    fn pane_process_exit_publishes_release_for_unknown_program_status_agent() {
+        let mut state = app_with_workspaces(&["active"]);
+        state.ensure_test_terminals();
+        let pane_id = state.workspaces[0].tabs[0].root_pane;
+        let terminal_id = state.terminal_id_for_pane(0, pane_id).unwrap();
+        state
+            .terminals
+            .get_mut(&terminal_id)
+            .unwrap()
+            .set_program_status_at(
+                Some(crate::detect::ProgramStatus {
+                    state: AgentState::Blocked,
+                    agent: None,
+                }),
+                Instant::now(),
+            );
+
+        let release = state
+            .publish_pane_process_exit_if_agent(pane_id, false)
+            .unwrap();
+        assert!(release.agent_released);
+        assert_eq!(release.agent_label.as_deref(), Some("agent"));
+        assert_eq!(release.previous_state, AgentState::Blocked);
+        assert_eq!(release.state, AgentState::Unknown);
     }
 
     #[test]

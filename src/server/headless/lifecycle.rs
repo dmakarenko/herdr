@@ -83,12 +83,11 @@ impl HeadlessServer {
                 continue;
             };
             let mut handoff_runtime = runtime.handoff_runtime_state(pane_id);
-            handoff_runtime.agent_state = self
-                .app
-                .state
-                .terminals
-                .get(terminal_id)
-                .and_then(|terminal| terminal.handoff_agent_state());
+            if let Some(terminal) = self.app.state.terminals.get(terminal_id) {
+                handoff_runtime.agent_state = terminal.handoff_agent_state();
+                handoff_runtime.program_status =
+                    terminal.handoff_program_status(runtime.latest_program_status_report());
+            }
             let has_agent_session = self
                 .app
                 .state
@@ -111,6 +110,7 @@ impl HeadlessServer {
             params.expected_protocol,
             params.expected_version,
             self.api_window_title.clone(),
+            self.host_shutdown_intent.get(),
         );
         let mut import_child = match crate::server::handoff::spawn_handoff_import(
             import_exe.as_deref(),

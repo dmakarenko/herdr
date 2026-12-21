@@ -55,6 +55,11 @@ impl TerminalRuntime {
     }
 
     #[cfg(unix)]
+    pub(crate) fn latest_program_status_report(&self) -> Option<crate::pane::ProgramStatusReport> {
+        self.0.latest_program_status_report()
+    }
+
+    #[cfg(unix)]
     pub fn handoff_history_ansi(&self) -> Option<String> {
         self.0.handoff_history_ansi()
     }
@@ -245,12 +250,22 @@ impl TerminalRuntime {
         self.0.agent_detection_reset_notify_for_test()
     }
 
-    pub fn set_full_lifecycle_authority_active(&self, active: bool) {
-        self.0.set_full_lifecycle_authority_active(active);
+    pub(crate) fn sync_detection_authority(&self, terminal: &super::TerminalState) {
+        use crate::pane::DetectionAuthority;
+        let authority = if terminal.program_status_active() {
+            DetectionAuthority::Program
+        } else if terminal.full_lifecycle_hook_authority_active() {
+            DetectionAuthority::Hook
+        } else {
+            DetectionAuthority::Process
+        };
+        self.0
+            .set_self_reported_agent_active(terminal.self_reported_agent_active());
+        self.0.set_detection_authority(authority);
     }
 
-    pub fn set_self_reported_agent_active(&self, active: bool) {
-        self.0.set_self_reported_agent_active(active);
+    pub(crate) fn accept_reported_shell_return(&self, observed_at: std::time::Instant) -> bool {
+        self.0.accept_reported_shell_return(observed_at)
     }
 
     pub fn resize(&self, rows: u16, cols: u16, cell_width_px: u32, cell_height_px: u32) {
@@ -478,6 +493,10 @@ impl TerminalRuntime {
         self.0.try_send_bytes(bytes)
     }
 
+    pub(crate) fn validate_input_submission(&self, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.validate_input_submission(bytes)
+    }
+
     pub fn queue_user_input_submission(
         &self,
         text: Bytes,
@@ -632,6 +651,11 @@ impl TerminalRuntime {
         (Self(runtime), rx)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn test_with_actor(actor: crate::pty::actor::PtyIoActorHandle) -> Self {
+        Self(crate::pane::PaneRuntime::test_with_actor(actor))
+    }
+
     pub(crate) fn test_with_channel_capacity(
         cols: u16,
         rows: u16,
@@ -648,8 +672,8 @@ impl TerminalRuntime {
         ))
     }
 
-    pub(crate) fn test_process_pty_bytes(&self, bytes: &[u8]) {
-        self.0.test_process_pty_bytes(bytes);
+    pub(crate) fn test_process_pty_bytes(&self, bytes: &[u8]) -> Vec<Bytes> {
+        self.0.test_process_pty_bytes(bytes)
     }
 
     pub(crate) fn test_with_scrollback_bytes(
