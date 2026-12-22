@@ -113,8 +113,9 @@ priority = 980
 region = "whole_recent"
 visible_blocker = true
 # AskUserQuestion can put navigation first and draw a divider below the footer.
-# The end anchor keeps an answered question in the scrollback from matching.
-regex = ['(?i)(?:^|\n)[ \t]*↑/↓\s+to\s+navigate\s+·\s+(?:←/→\s+to\s+switch\s+·\s+)?(?:enter\s+to\s+select|space\s+to\s+toggle)\s+·\s+esc\s+to\s+cancel[ \t]*(?:\n[ \t]*)*(?:\n[ \t]*─{3,}[^\n]*(?:\n[ \t]*)*)?\z']
+# The indented cursor, with no divider before the footer, excludes drafts in the
+# prompt box (cursor at column zero). The tail matches the named-session rule.
+regex = ['(?i)\n[ \t]+❯[ \t]+\S[^\n]*(?:\n[ \t]*(?:[^─\s][^\n]*)?)*\n[ \t]*↑/↓\s+to\s+navigate\s+·\s+(?:←/→\s+to\s+switch\s+·\s+)?(?:enter\s+to\s+select|space\s+to\s+toggle)\s+·\s+esc\s+to\s+cancel(?:[ \t]*\n[ \t\n]*─{3,}[^\n]*(?:\n(?:[ \t]*\n)*[ \t]+\d+ tasks? \(\d+ done, (?:\d+ in progress, )?\d+ open\)(?:\n[ \t]+[◻◼✔][ \t]+[^\n]+)+(?:\n[ \t]+…[ \t]+\+\d+[ \t]+pending)?)?)?[ \t\n]*\z']
 
 [[rules]]
 id = "dynamic_workflow_prompt"
