@@ -113,8 +113,8 @@ priority = 980
 region = "whole_recent"
 visible_blocker = true
 # AskUserQuestion can put navigation first and draw a divider below the footer.
-# Only a live question has an indented cursor above the footer; the not gate
-# excludes a prompt draft (cursor at column zero) that contains such text.
+# A question needs an indented cursor above the footer. The not gate excludes
+# pasted questions in a prompt draft, whose own cursor is at column zero.
 # The tail matches the named-session rule.
 regex = ['(?i)(?:^|\n)[ \t]+❯[ \t]+\S[^\n]*(?:\n[ \t]*(?:[^─\s][^\n]*)?)*\n[ \t]*↑/↓\s+to\s+navigate\s+·\s+(?:←/→\s+to\s+switch\s+·\s+)?(?:enter\s+to\s+select|space\s+to\s+toggle)\s+·\s+esc\s+to\s+cancel(?:[ \t]*\n[ \t\n]*─{3,}[^\n]*(?:\n(?:[ \t]*\n)*[ \t]+\d+ tasks? \(\d+ done, (?:\d+ in progress, )?\d+ open\)(?:\n[ \t]+[◻◼✔][ \t]+[^\n]+)+(?:\n[ \t]+…[ \t]+\+\d+[ \t]+pending)?)?)?[ \t\n]*\z']
 not = [
